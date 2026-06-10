@@ -19,6 +19,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import com.fosautomations.voxrx.ui.theme.FrontendTheme
 import io.ktor.client.*
 import io.ktor.client.call.*
@@ -48,11 +50,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            FrontendTheme {
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    SearchScreen(client, modifier = Modifier.padding(innerPadding))
-                }
-            }
+//            FrontendTheme {
+//                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
+//                    SearchScreen(client, modifier = Modifier.padding(innerPadding))
+//                }
+//            }
+            Text("hello")
         }
     }
 
@@ -72,10 +75,42 @@ fun SearchScreen(client: HttpClient, modifier: Modifier = Modifier) {
 
     val coroutineScope = rememberCoroutineScope()
 
+    val popularMedicines = listOf(
+        "Dolo 650",
+        "Pan 40",
+        "Azithromycin 500",
+        "Cetirizine",
+        "Limcee",
+        "Shelcal",
+        "Augmentin",
+        "Crocin",
+        "Calpol",
+        "Montek LC"
+    )
+
+    var recentMedicines by remember {
+        mutableStateOf(
+            listOf<String>()
+        )
+    }
+
+    val focusRequester = remember {
+        FocusRequester()
+    }
+
     // Use 10.0.2.2 to reach host machine from Android emulator (not 127.0.0.1)
-    val BASE_URL = "http://10.0.2.2:8000"
+    val baseURL = "http://10.0.2.2:8000"
 
     fun performSearch(searchQuery: String) {
+//        if (searchQuery !in recentMedicines) {
+//            recentMedicines =
+//                listOf(searchQuery) + recentMedicines
+//
+//            if (recentMedicines.size > 5) {
+//                recentMedicines = recentMedicines.take(5)
+//            }
+//        }
+
         if (searchQuery.isBlank()) {
             results = emptyList()
             errorMessage = null
@@ -87,10 +122,12 @@ fun SearchScreen(client: HttpClient, modifier: Modifier = Modifier) {
             errorMessage = null
             hasSearched = true
             try {
-                val response: SearchResponse = client.get("$BASE_URL/search") {
+                val response: SearchResponse = client.get("$baseURL/search") {
                     url { parameters.append("q", searchQuery) }
                 }.body()
                 results = response.results
+
+                errorMessage = "Found ${results.size} results"
             } catch (e: Exception) {
                 e.printStackTrace()
                 errorMessage = "Could not connect to server. Make sure the backend is running."
@@ -101,23 +138,38 @@ fun SearchScreen(client: HttpClient, modifier: Modifier = Modifier) {
         }
     }
 
-    // Auto-search as user types (debounced)
-    LaunchedEffect(query) {
-        if (query.isBlank()) {
-            results = emptyList()
-            errorMessage = null
-            hasSearched = false
-            return@LaunchedEffect
-        }
-        delay(300)
-        performSearch(query)
+    fun addRecentMedicine(medicine_name: String) {
+
+        recentMedicines =
+            listOf(medicine_name) +
+                    recentMedicines.filter {
+                        it != medicine_name
+                    }
+
+        recentMedicines = recentMedicines.take(5)
     }
+
+    LaunchedEffect(Unit) {
+        delay(100)
+        focusRequester.requestFocus()
+    }
+    // Auto-search as user types (debounced)
+//    LaunchedEffect(query) {
+//       if (query.isBlank() || results.isEmpty()) {
+//            results = emptyList()
+//            errorMessage = null
+//            hasSearched = false
+//            return@LaunchedEffect
+//        }
+//        delay(300)
+//        performSearch(query)
+//    }
 
     Column(modifier = modifier.fillMaxSize().padding(16.dp)) {
         OutlinedTextField(
             value = query,
             onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
             placeholder = { Text("Search medicines...") },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search Icon") },
             shape = RoundedCornerShape(12.dp),
@@ -128,6 +180,20 @@ fun SearchScreen(client: HttpClient, modifier: Modifier = Modifier) {
             keyboardActions = KeyboardActions(
                 onSearch = { performSearch(query) }
             )
+        )
+
+        Button(
+            onClick = {
+                performSearch(query)
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Search")
+        }
+
+        Text(
+            text = "Query=$query Results=${results.size}",
+            modifier = Modifier.padding(8.dp)
         )
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -163,23 +229,85 @@ fun SearchScreen(client: HttpClient, modifier: Modifier = Modifier) {
                 }
             }
             else -> {
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
-                    items(results) { item ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp)) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize()
+                ) {
+
+                    if (query.isBlank() || results.isEmpty()) {
+
+                        item {
+                            Text(
+                                text = "Recent Medicines",
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                        }
+
+                        items(recentMedicines) { medicine ->
+
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                onClick = {
+                                    query = medicine
+                                }
+                            ) {
                                 Text(
-                                    text = item.medicine_name,
-                                    fontWeight = FontWeight.Bold,
-                                    style = MaterialTheme.typography.bodyLarge
+                                    text = medicine,
+                                    modifier = Modifier.padding(16.dp)
                                 )
+                            }
+                        }
+
+                        item {
+                            Spacer(modifier = Modifier.height(16.dp))
+                        }
+
+                        item {
+                            Text(
+                                text = "Popular Medicines",
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.padding(bottom = 8.dp)
+                            )
+                        }
+
+                        items(popularMedicines) { medicine ->
+
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                onClick = {
+                                    query = medicine
+                                }
+                            ) {
                                 Text(
-                                    text = "Match Score: ${"%.1f".format(item.search_score)}",
-                                    style = MaterialTheme.typography.bodyMedium
+                                    text = medicine,
+                                    modifier = Modifier.padding(16.dp)
                                 )
+                            }
+                        }
+
+                    } else {
+
+                        items(results) { item ->
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                onClick = {
+                                    addRecentMedicine(item.medicine_name)
+                                }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp)
+                                ) {
+                                    Text(
+                                        text = item.medicine_name,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }
